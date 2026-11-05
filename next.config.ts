@@ -2,6 +2,9 @@ import path from "path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // บนเซิร์ฟเวอร์ของเราเอง (Dockerfile ตั้ง SELF_HOSTED=1) ให้ Caddy บีบอัดแทน
+  // ถ้า Next บีบอัดเอง คำตอบแชตที่ stream มาอาจถูกพักไว้ในบัฟเฟอร์จนออกมาเป็นก้อน
+  compress: process.env.SELF_HOSTED !== "1",
   turbopack: {
     root: path.resolve(__dirname),
   },

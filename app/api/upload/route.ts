@@ -1,5 +1,5 @@
-import { put } from "@vercel/blob";
 import sharp from "sharp";
+import { saveUpload } from "@/lib/upload-storage";
 import { LLM_SAFE_IMAGE_TYPES } from "@/lib/types";
 import { createTimer } from "@/lib/server-timing";
 
@@ -27,13 +27,14 @@ export async function POST(req: Request) {
       return Response.json({ error: "No file uploaded" }, { status: 400 });
     }
 
-    let body: File | Buffer = file;
+    const original = Buffer.from(await file.arrayBuffer());
+    let body: Buffer = original;
     let name = file.name;
     let contentType = file.type;
 
     if (!LLM_SAFE_IMAGE_TYPES.has(file.type)) {
       try {
-        body = await sharp(Buffer.from(await file.arrayBuffer()))
+        body = await sharp(original)
           .png()
           .toBuffer();
         name = name.replace(/\.[^.]+$/, "") + ".png";
@@ -46,23 +47,17 @@ export async function POST(req: Request) {
       }
     }
 
-    const blob = await put(`${Date.now()}-${name}`, body, {
-      access: "public",
-      addRandomSuffix: true,
-      contentType,
-    });
-    t.mark("blob-put");
+    // Vercel Blob หรือดิสก์ของเซิร์ฟเวอร์ — เลือกจาก env (lib/upload-storage.ts)
+    const saved = await saveUpload(req, name, body, contentType || "application/octet-stream");
+    t.mark("store");
     console.log(
       `[perf] /api/upload in=${(file.size / 1024 / 1024).toFixed(2)}MB ${file.type || "?"} → out=${
-        (((body as Buffer).length ?? file.size) / 1024 / 1024).toFixed(2)
+        (body.length / 1024 / 1024).toFixed(2)
       }MB ${contentType}`
     );
     t.log("/api/upload");
 
-    return Response.json({
-      url: blob.url,
-      pathname: blob.pathname,
-    }, { headers: { "Server-Timing": t.header() } });
+    return Response.json(saved, { headers: { "Server-Timing": t.header() } });
   } catch (error) {
     console.error("Upload error:", error);
     return Response.json(

@@ -1,0 +1,21 @@
+# Caddy ขอใบรับรอง HTTPS จาก Let's Encrypt ให้เองอัตโนมัติ (ต้องเปิดพอร์ต 80 และ 443)
+# ไม่มีลิมิตเวลาของคำขอ — คำตอบที่ใช้เวลานาน (สร้างภาพติดป้าย, คำอธิบายผล) ไม่ถูกตัด
+{$DOMAIN} {
+	# บีบอัดเฉพาะหน้าเว็บ ไม่บีบ /api/* เพราะแชตส่งคำตอบแบบ stream
+	@compressible not path /api/*
+	encode @compressible zstd gzip
+
+	# ภาพที่ผู้ใช้อัปโหลด (lib/upload-storage.ts) — เสิร์ฟจากดิสก์ตรง ไม่ผ่าน Next.js
+	handle_path /uploads/* {
+		root * /srv/uploads
+		header Cache-Control "no-store"
+		file_server
+	}
+
+	handle {
+		reverse_proxy frontend:3000 {
+			# ส่งข้อความต่อทันทีที่ได้ ไม่พักรวม — แชตจะขึ้นทีละคำเหมือนเดิม
+			flush_interval -1
+		}
+	}
+}

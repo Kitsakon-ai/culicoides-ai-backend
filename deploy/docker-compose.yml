@@ -1,0 +1,64 @@
+# ── ระบบทั้งชุดบนเซิร์ฟเวอร์เครื่องเดียว ─────────────────────────────────
+#   caddy    → รับ HTTPS (ขอใบรับรองให้เอง) ส่งต่อให้หน้าเว็บ และเสิร์ฟภาพที่อัปโหลด
+#   frontend → Next.js (หน้าเว็บ + API routes)
+#   backend  → FastAPI + โมเดลจำแนก 3 ตัว (เข้าถึงได้จากในเครื่องเท่านั้น ไม่เปิดสู่ภายนอก)
+# ฐานข้อมูลยังเป็น Supabase เหมือนเดิม · วิธีใช้ดู deploy/README.md
+#
+# ต้องวาง repo สองตัวไว้ข้างกัน:
+#   ~/app/culicoides-ai-front   (ไฟล์นี้อยู่ใน culicoides-ai-front/deploy)
+#   ~/app/culicoides-ai-back
+
+services:
+  backend:
+    build: ../../culicoides-ai-back
+    restart: unless-stopped
+    environment:
+      PORT: "8000"
+      # จำกัดเธรดของ PyTorch ไม่ให้แย่ง CPU กับหน้าเว็บบนเครื่อง 2 คอร์
+      OMP_NUM_THREADS: "2"
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+
+  frontend:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # ค่าตรงนี้ทับค่าใน .env เสมอ — กัน .env ที่คัดลอกมาจากเครื่องยังชี้ไป Hugging Face
+      FASTAPI_URL: http://backend:8000
+      UPLOAD_DIR: /data/uploads
+      PUBLIC_BASE_URL: https://${DOMAIN}
+    volumes:
+      - uploads:/data/uploads
+    expose:
+      - "3000"
+    depends_on:
+      - backend
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - uploads:/srv/uploads:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+volumes:
+  uploads:
+  caddy_data:
+  caddy_config:
